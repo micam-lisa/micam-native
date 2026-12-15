@@ -192,8 +192,11 @@ object NativeKernels {
         }
         val range = maxOf(1, mx - mn)
         val thr = threshold.coerceIn(0, 255)
+        // Near-flat frames (clean scans): stretching a ~0 range destroys the
+        // image (everything -> black). Keep luma as-is below a sane range.
+        val stretch = range >= 16
         for (i in 0 until n) {
-            var v = ((lum[i] - mn) * 255 / range).coerceIn(0, 255)
+            var v = if (stretch) ((lum[i] - mn) * 255 / range).coerceIn(0, 255) else lum[i]
             if (threshold >= 0) v = if (v >= thr) 255 else 0
             val o = i * 4
             pixels[o] = v.toByte(); pixels[o + 1] = v.toByte(); pixels[o + 2] = v.toByte()

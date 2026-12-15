@@ -133,7 +133,7 @@ class NativeKernelsRemake2Test {
         }
         val out = org.micam.lisa.nativelib.NativeKernels.centerSquareKotlin(px, w, h)
         // side=2, ox=1: rows (1,2) and (5,6) reds
-        assertEquals(8 * 4, out.size)
+        assertEquals(16, out.size)
         assertEquals(1, out[0].toInt() and 0xFF)
         assertEquals(5, out[8].toInt() and 0xFF)
     }

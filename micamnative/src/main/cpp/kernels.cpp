@@ -71,10 +71,11 @@ void documentEnhanceRgba(uint8_t* rgba, int w, int h, int threshold) {
   }
   const int range = std::max(1, mx - mn);
   const int thr = std::clamp(threshold, 0, 255);
+  const bool stretch = range >= 16;  // near-flat: don't crush to black
   for (size_t i = 0; i < pixels; ++i) {
     uint8_t* p = rgba + i * 4;
     int lum = luma(p[0], p[1], p[2]);
-    int v = clamp255((lum - mn) * 255 / range);
+    int v = stretch ? clamp255((lum - mn) * 255 / range) : lum;
     if (threshold >= 0) v = v >= thr ? 255 : 0;
     p[0] = p[1] = p[2] = static_cast<uint8_t>(v);
   }
