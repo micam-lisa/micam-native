@@ -6,9 +6,6 @@ plugins {
 group = "org.micam.lisa"
 version = "1.0.0"
 
-group = "org.micam.lisa"
-version = "1.0.0"
-
 android {
     namespace = "org.micam.lisa.nativelib"
     compileSdk = 37
