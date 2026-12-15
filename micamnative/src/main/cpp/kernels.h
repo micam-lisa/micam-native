@@ -32,6 +32,7 @@ void watermarkBlendRgba(uint8_t* dst, const uint8_t* mask, int w, int h,
 
 }  // namespace micam_native
 
+namespace micam_native {
 // --- Remake additions (2026-12-15) ---
 
 // YUV420 (I420 planar) watermark blend, mirroring stock merge semantics:
@@ -64,3 +65,5 @@ void warpRgba(const uint8_t* rgba, int w, int h, const int* corners8,
 // palm-like blob (solidity/aspect heuristic) is present. Stock returns
 // number + rect from the ArcSoft engine; this mirrors the output shape.
 void detectHandRgba(const uint8_t* rgba, int w, int h, int* out5);
+
+}  // namespace micam_native (remake additions)
