@@ -25,3 +25,28 @@ information; no Xiaomi code, data, or binaries are included in this repo.
 - System/HAL libs stay out of scope forever (HAL-reality rule): this repo
   covers the *app-bundled* algorithmic libraries that are clean-room
   reproducible.
+
+
+## Ghidra-verified behaviour summaries (2026-12-15, tools Actions pipeline)
+
+Decompiled in CI (Ghidra 12.2 headless, JNI-export functions only;
+pseudocode stays in CI artifacts, never committed):
+
+- **libYuvWatermark** (3 exports): `setup` stores a 6-int YUV layout block;
+  `texture` uploads Y (GL_LUMINANCE) + subsampled UV (GL_LUMINANCE_ALPHA)
+  planes as textures; `merge` glReadPixels at half resolution and copies
+  rows back into Y/U/V planes with stride. Our RGBA alpha-mask blend is the
+  stills-equivalent; the GL video pipeline itself is not reproduced.
+- **libDocumentProcess** (20 exports): `DocumentShape.cpp` pipeline —
+  CropAndEnhanceBitmap (crop by documentType → enhance → rgb2bitmap),
+  EnhanceImage, ScanDocument (Bitmap/YUV), Align, Dewarp, finger/handwrite
+  removal, normalization/rotation of scan points. Our warp+enhance covers
+  crop/orient/enhance; finger/handwrite removal not reproduced.
+- **libmiuiblursdk** (11 exports): functor-based BlurDrawable (blur ratio/
+  mode/corner radii/mix-color/alpha). Our separable box blur covers the
+  still-image blur behaviour.
+- **HandGesture** (4 exports): init/detectGesture (returns hand count +
+  rect)/unInit/setLogLevel over the ArcSoft engine. Not reproducible
+  clean-room; smile trigger substitutes at the app layer.
+- **System libs** (algoup/mianode/campostproc): JNI surfaces decompiled in
+  CI artifacts for inventory; HAL-private, documented not ported.
