@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <functional>
 #include "kernels.h"
 
 // JNI bridge for org.micam.lisa.nativelib.NativeKernels.
@@ -9,7 +10,7 @@
 namespace {
 
 jbyteArray applyInPlace(JNIEnv* env, jbyteArray pixels, int w, int h,
-                        void (*op)(uint8_t*, int, int)) {
+                        const std::function<void(uint8_t*, int, int)>& op) {
   if (pixels == nullptr || w <= 0 || h <= 0) return pixels;
   const jsize len = env->GetArrayLength(pixels);
   if (len < w * h * 4) return pixels;
