@@ -18,35 +18,43 @@ void boxBlurRgba(uint8_t* rgba, int w, int h, int radius) {
   if (!rgba || w <= 0 || h <= 0 || radius <= 0) return;
   const size_t n = static_cast<size_t>(w) * h * 4;
   std::vector<uint8_t> tmp(n);
-  // Horizontal pass src -> tmp
+  // Horizontal sliding-window pass src -> tmp (edge-replicated, exact
+  // integer sums identical to the naive O(n*r) formulation).
+  const int win = 2 * radius + 1;
   for (int y = 0; y < h; ++y) {
+    const uint8_t* row = rgba + static_cast<size_t>(y) * w * 4;
+    uint8_t* orow = tmp.data() + static_cast<size_t>(y) * w * 4;
+    int sr = 0, sg = 0, sb = 0;
+    for (int dx = -radius; dx <= radius; ++dx) {
+      const uint8_t* px = row + std::clamp(dx, 0, w - 1) * 4;
+      sr += px[0]; sg += px[1]; sb += px[2];
+    }
     for (int x = 0; x < w; ++x) {
-      int sr = 0, sg = 0, sb = 0, cnt = 0;
-      for (int dx = -radius; dx <= radius; ++dx) {
-        int sx = std::clamp(x + dx, 0, w - 1);
-        const uint8_t* p = rgba + (static_cast<size_t>(y) * w + sx) * 4;
-        sr += p[0]; sg += p[1]; sb += p[2]; ++cnt;
-      }
-      uint8_t* o = tmp.data() + (static_cast<size_t>(y) * w + x) * 4;
-      o[0] = static_cast<uint8_t>(sr / cnt);
-      o[1] = static_cast<uint8_t>(sg / cnt);
-      o[2] = static_cast<uint8_t>(sb / cnt);
-      o[3] = rgba[(static_cast<size_t>(y) * w + x) * 4 + 3];
+      uint8_t* o = orow + x * 4;
+      o[0] = static_cast<uint8_t>(sr / win);
+      o[1] = static_cast<uint8_t>(sg / win);
+      o[2] = static_cast<uint8_t>(sb / win);
+      o[3] = row[x * 4 + 3];
+      const uint8_t* sub = row + std::clamp(x - radius, 0, w - 1) * 4;
+      const uint8_t* add = row + std::clamp(x + radius + 1, 0, w - 1) * 4;
+      sr += add[0] - sub[0]; sg += add[1] - sub[1]; sb += add[2] - sub[2];
     }
   }
-  // Vertical pass tmp -> rgba
-  for (int y = 0; y < h; ++y) {
-    for (int x = 0; x < w; ++x) {
-      int sr = 0, sg = 0, sb = 0, cnt = 0;
-      for (int dy = -radius; dy <= radius; ++dy) {
-        int sy = std::clamp(y + dy, 0, h - 1);
-        const uint8_t* p = tmp.data() + (static_cast<size_t>(sy) * w + x) * 4;
-        sr += p[0]; sg += p[1]; sb += p[2]; ++cnt;
-      }
+  // Vertical sliding-window pass tmp -> rgba.
+  for (int x = 0; x < w; ++x) {
+    int sr = 0, sg = 0, sb = 0;
+    for (int dy = -radius; dy <= radius; ++dy) {
+      const uint8_t* px = tmp.data() + (static_cast<size_t>(std::clamp(dy, 0, h - 1)) * w + x) * 4;
+      sr += px[0]; sg += px[1]; sb += px[2];
+    }
+    for (int y = 0; y < h; ++y) {
       uint8_t* o = rgba + (static_cast<size_t>(y) * w + x) * 4;
-      o[0] = static_cast<uint8_t>(sr / cnt);
-      o[1] = static_cast<uint8_t>(sg / cnt);
-      o[2] = static_cast<uint8_t>(sb / cnt);
+      o[0] = static_cast<uint8_t>(sr / win);
+      o[1] = static_cast<uint8_t>(sg / win);
+      o[2] = static_cast<uint8_t>(sb / win);
+      const uint8_t* sub = tmp.data() + (static_cast<size_t>(std::clamp(y - radius, 0, h - 1)) * w + x) * 4;
+      const uint8_t* add = tmp.data() + (static_cast<size_t>(std::clamp(y + radius + 1, 0, h - 1)) * w + x) * 4;
+      sr += add[0] - sub[0]; sg += add[1] - sub[1]; sb += add[2] - sub[2];
     }
   }
 }
@@ -233,11 +241,21 @@ void warpRgba(const uint8_t* rgba, int w, int h, const int* c,
       const float bilY = (1 - u) * (1 - v) * y1 + u * (1 - v) * y2 + u * v * y3 + (1 - u) * v * y4;
       float sx = (1 - v) * topX + v * botX + (1 - u) * leftX + u * rightX - bilX;
       float sy = (1 - v) * topY + v * botY + (1 - u) * leftY + u * rightY - bilY;
-      int ix = std::clamp((int)std::lround(sx), 0, w - 1);
-      int iy = std::clamp((int)std::lround(sy), 0, h - 1);
-      const uint8_t* s = rgba + (static_cast<size_t>(iy) * w + ix) * 4;
+      const float fx = std::clamp(sx, 0.0f, (float)(w - 1));
+      const float fy = std::clamp(sy, 0.0f, (float)(h - 1));
+      const int ix = (int)fx, iy = (int)fy;
+      const int ix1 = std::min(ix + 1, w - 1), iy1 = std::min(iy + 1, h - 1);
+      const float dx = fx - ix, dy = fy - iy;
+      const uint8_t* p00 = rgba + (static_cast<size_t>(iy) * w + ix) * 4;
+      const uint8_t* p10 = rgba + (static_cast<size_t>(iy) * w + ix1) * 4;
+      const uint8_t* p01 = rgba + (static_cast<size_t>(iy1) * w + ix) * 4;
+      const uint8_t* p11 = rgba + (static_cast<size_t>(iy1) * w + ix1) * 4;
       uint8_t* d = out + (static_cast<size_t>(oy) * outW + ox) * 4;
-      d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3];
+      for (int cch = 0; cch < 4; ++cch) {
+        const float top = p00[cch] * (1 - dx) + p10[cch] * dx;
+        const float bot = p01[cch] * (1 - dx) + p11[cch] * dx;
+        d[cch] = static_cast<uint8_t>(top * (1 - dy) + bot * dy + 0.5f);
+      }
     }
   }
 }
@@ -306,9 +324,74 @@ void detectHandRgba(const uint8_t* rgba, int w, int h, int* out5) {
   const double solidity = (double)bestArea / (double)bboxArea;
   const double aspect = (double)(bestB - bestT + 1) / (double)(bestR - bestL + 1);
   if (solidity > 0.45 && aspect > 0.55) {  // palm-like blob heuristic
-    out5[0] = 1;
+    // Finger count from the top contour profile inside the blob bbox:
+    // heights[x] = blob vertical extent; peaks separated by valleys.
+    const int bw = bestR - bestL + 1;
+    std::vector<int> heights(bw, 0);
+    int maxH = 0;
+    for (int x = bestL; x <= bestR; ++x) {
+      int top = bestB;
+      for (int y = bestT; y <= bestB; ++y) {
+        if (mask[static_cast<size_t>(y) * w + x]) { top = y; break; }
+      }
+      heights[x - bestL] = bestB - top;
+      maxH = std::max(maxH, heights[x - bestL]);
+    }
+    int fingers = 0;
+    if (maxH > 0) {
+      const int hi = maxH * 2 / 3;
+      const int lo = maxH / 3;
+      bool armed = true;
+      for (int i = 0; i < bw; ++i) {
+        if (heights[i] >= hi && armed) {
+          ++fingers;
+          armed = false;
+        } else if (heights[i] <= lo) {
+          armed = true;
+        }
+      }
+    }
+    out5[0] = fingers > 0 ? std::min(fingers, 5) : 1;
     out5[1] = bestL; out5[2] = bestT; out5[3] = bestR; out5[4] = bestB;
   }
+}
+
+
+bool cropAndEnhanceRgba(uint8_t* rgba, int w, int h, int threshold,
+                        uint8_t* out, int* outW, int* outH) {
+  if (!rgba || !out || !outW || !outH || w <= 0 || h <= 0) return false;
+  std::vector<uint8_t> gray(static_cast<size_t>(w) * h);
+  for (size_t i = 0; i < gray.size(); ++i) {
+    const uint8_t* px = rgba + i * 4;
+    gray[i] = static_cast<uint8_t>(luma(px[0], px[1], px[2]));
+  }
+  int corners[8];
+  if (!scanDocumentQuad(gray.data(), w, h, corners)) return false;
+  auto dist = [](int x1, int y1, int x2, int y2) {
+    return (int)std::lround(std::hypot((double)(x1 - x2), (double)(y1 - y2)));
+  };
+  const int ow = std::max({dist(corners[0], corners[1], corners[2], corners[3]),
+                           dist(corners[6], corners[7], corners[4], corners[5]), 2});
+  const int oh = std::max({dist(corners[0], corners[1], corners[6], corners[7]),
+                           dist(corners[2], corners[3], corners[4], corners[5]), 2});
+  warpRgba(rgba, w, h, corners, out, ow, oh);
+  documentEnhanceRgba(out, ow, oh, threshold);
+  *outW = ow;
+  *outH = oh;
+  return true;
+}
+
+int centerSquareCropRgba(const uint8_t* rgba, int w, int h, uint8_t* out) {
+  if (!rgba || !out || w <= 0 || h <= 0) return 0;
+  const int side = std::min(w, h);
+  const int ox = (w - side) / 2;
+  const int oy = (h - side) / 2;
+  for (int y = 0; y < side; ++y) {
+    std::memcpy(out + (size_t)y * side * 4,
+                rgba + ((size_t)(oy + y) * w + ox) * 4,
+                (size_t)side * 4);
+  }
+  return side;
 }
 
 }  // namespace micam_native

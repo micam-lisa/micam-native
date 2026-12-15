@@ -67,3 +67,15 @@ void warpRgba(const uint8_t* rgba, int w, int h, const int* corners8,
 void detectHandRgba(const uint8_t* rgba, int w, int h, int* out5);
 
 }  // namespace micam_native (remake additions)
+
+// Crop+enhance combined (nativeCropAndEnhanceBitmap equivalent):
+// scan quad on luma, warp RGBA to quad bounding rect, enhance in place.
+// Returns output width via outW (height via outH); writes into out buffer
+// sized by caller (must hold w*h*4). Returns false when no quad found
+// (caller falls back to plain enhance on the full frame).
+bool cropAndEnhanceRgba(uint8_t* rgba, int w, int h, int threshold,
+                        uint8_t* out, int* outW, int* outH);
+
+// Centre-square crop (ShaderNativeUtil.getCenterSquareImage equivalent):
+// copies the centred min(w,h) square into out (side*side*4). Returns side.
+int centerSquareCropRgba(const uint8_t* rgba, int w, int h, uint8_t* out);

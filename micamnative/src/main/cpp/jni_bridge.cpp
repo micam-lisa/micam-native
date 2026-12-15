@@ -1,5 +1,7 @@
 #include <jni.h>
 #include <functional>
+#include <cstring>
+#include <vector>
 #include "kernels.h"
 
 // JNI bridge for org.micam.lisa.nativelib.NativeKernels.
@@ -170,6 +172,56 @@ Java_org_micam_lisa_nativelib_NativeKernels_nativeDetectHand(
     }
   }
   env->SetIntArrayRegion(out, 0, 5, result);
+  return out;
+}
+
+}  // extern "C"
+
+extern "C" {
+
+JNIEXPORT jbyteArray JNICALL
+Java_org_micam_lisa_nativelib_NativeKernels_nativeCropAndEnhance(
+    JNIEnv* env, jclass, jbyteArray pixels, jint w, jint h, jint threshold) {
+  // Output format: [outW int32 LE][outH int32 LE][RGBA...]
+  if (pixels == nullptr || w <= 0 || h <= 0) return pixels;
+  uint8_t* src = reinterpret_cast<uint8_t*>(env->GetByteArrayElements(pixels, nullptr));
+  if (src == nullptr) return pixels;
+  std::vector<uint8_t> tmp(static_cast<size_t>(w) * h * 4);
+  int ow = w, oh = h;
+  bool ok = micam_native::cropAndEnhanceRgba(src, w, h, threshold, tmp.data(), &ow, &oh);
+  jbyteArray out;
+  if (ok) {
+    out = env->NewByteArray(8 + ow * oh * 4);
+    if (out) {
+      uint8_t header[8];
+      memcpy(header, &ow, 4);
+      memcpy(header + 4, &oh, 4);
+      env->SetByteArrayRegion(out, 0, 8, reinterpret_cast<jbyte*>(header));
+      env->SetByteArrayRegion(out, 8, ow * oh * 4, reinterpret_cast<jbyte*>(tmp.data()));
+    }
+  } else {
+    // No quad: enhance full frame in place, dimensions unchanged.
+    micam_native::documentEnhanceRgba(src, w, h, threshold);
+    out = pixels;
+    env->ReleaseByteArrayElements(pixels, reinterpret_cast<jbyte*>(src), 0);
+    return out;
+  }
+  env->ReleaseByteArrayElements(pixels, reinterpret_cast<jbyte*>(src), JNI_ABORT);
+  return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_org_micam_lisa_nativelib_NativeKernels_nativeCenterSquare(
+    JNIEnv* env, jclass, jbyteArray pixels, jint w, jint h) {
+  if (pixels == nullptr || w <= 0 || h <= 0) return pixels;
+  const int side = w < h ? w : h;
+  jbyteArray out = env->NewByteArray(side * side * 4);
+  if (out == nullptr) return pixels;
+  uint8_t* src = reinterpret_cast<uint8_t*>(env->GetByteArrayElements(pixels, nullptr));
+  uint8_t* dst = reinterpret_cast<uint8_t*>(env->GetByteArrayElements(out, nullptr));
+  if (src && dst) micam_native::centerSquareCropRgba(src, w, h, dst);
+  if (src) env->ReleaseByteArrayElements(pixels, reinterpret_cast<jbyte*>(src), JNI_ABORT);
+  if (dst) env->ReleaseByteArrayElements(out, reinterpret_cast<jbyte*>(dst), 0);
   return out;
 }
 

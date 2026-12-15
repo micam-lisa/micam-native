@@ -63,6 +63,10 @@ object NativeKernels {
 
     external fun nativeDetectHand(pixels: ByteArray, w: Int, h: Int): IntArray
 
+    external fun nativeCropAndEnhance(pixels: ByteArray, w: Int, h: Int, threshold: Int): ByteArray
+
+    external fun nativeCenterSquare(pixels: ByteArray, w: Int, h: Int): ByteArray
+
     /** YUV420 planar watermark blend (stock merge semantics, CPU version). */
     fun yuvWatermark(
         dstY: ByteArray, yStride: Int, dstU: ByteArray, uStride: Int,
@@ -116,6 +120,32 @@ object NativeKernels {
     fun warpDocument(pixels: ByteArray, w: Int, h: Int, corners8: IntArray, outW: Int, outH: Int): ByteArray =
         if (nativeLoaded) nativeWarpDocument(pixels, w, h, corners8, outW, outH)
         else warpKotlin(pixels, w, h, corners8, outW, outH)
+
+    /**
+     * Crop+enhance combined (nativeCropAndEnhanceBitmap equivalent):
+     * returns pixels + (outW, outH). Falls back to whole-frame enhance
+     * when no quad is found (dimensions unchanged).
+     */
+    fun cropAndEnhance(pixels: ByteArray, w: Int, h: Int, threshold: Int = 128): Pair<ByteArray, Pair<Int, Int>> {
+        if (nativeLoaded) {
+            val raw = nativeCropAndEnhance(pixels, w, h, threshold)
+            if (raw.size >= 8) {
+                val ow = (raw[0].toInt() and 0xFF) or ((raw[1].toInt() and 0xFF) shl 8) or
+                    ((raw[2].toInt() and 0xFF) shl 16) or ((raw[3].toInt() and 0xFF) shl 24)
+                val oh = (raw[4].toInt() and 0xFF) or ((raw[5].toInt() and 0xFF) shl 8) or
+                    ((raw[6].toInt() and 0xFF) shl 16) or ((raw[7].toInt() and 0xFF) shl 24)
+                if (ow > 0 && oh > 0 && raw.size >= 8 + ow * oh * 4) {
+                    return raw.copyOfRange(8, 8 + ow * oh * 4) to (ow to oh)
+                }
+            }
+            return pixels to (w to h)
+        }
+        return cropAndEnhanceKotlin(pixels, w, h, threshold)
+    }
+
+    /** Centre-square crop (ShaderNativeUtil.getCenterSquareImage equivalent). */
+    fun centerSquare(pixels: ByteArray, w: Int, h: Int): ByteArray =
+        if (nativeLoaded) nativeCenterSquare(pixels, w, h) else centerSquareKotlin(pixels, w, h)
 
     // -- Kotlin fallbacks (mirror kernels.cpp math) --------------------------
 
@@ -305,13 +335,23 @@ internal fun NativeKernels.warpKotlin(
             val rightX = x2 + (x3 - x2) * v; val rightY = y2 + (y3 - y2) * v
             val bilX = (1 - u) * (1 - v) * x1 + u * (1 - v) * x2 + u * v * x3 + (1 - u) * v * x4
             val bilY = (1 - u) * (1 - v) * y1 + u * (1 - v) * y2 + u * v * y3 + (1 - u) * v * y4
-            val sx = ((1 - v) * topX + v * botX + (1 - u) * leftX + u * rightX - bilX)
-                .roundToInt().coerceIn(0, w - 1)
-            val sy = ((1 - v) * topY + v * botY + (1 - u) * leftY + u * rightY - bilY)
-                .roundToInt().coerceIn(0, h - 1)
-            val s = (sy * w + sx) * 4
+            val fx = ((1 - v) * topX + v * botX + (1 - u) * leftX + u * rightX - bilX)
+                .coerceIn(0f, (w - 1).toFloat())
+            val fy = ((1 - v) * topY + v * botY + (1 - u) * leftY + u * rightY - bilY)
+                .coerceIn(0f, (h - 1).toFloat())
+            val ix = fx.toInt(); val iy = fy.toInt()
+            val ix1 = minOf(ix + 1, w - 1); val iy1 = minOf(iy + 1, h - 1)
+            val dx = fx - ix; val dy = fy - iy
             val d = (oy * outW + ox) * 4
-            out[d] = pixels[s]; out[d + 1] = pixels[s + 1]; out[d + 2] = pixels[s + 2]; out[d + 3] = pixels[s + 3]
+            for (c in 0..3) {
+                val p00 = pixels[(iy * w + ix) * 4 + c].toInt() and 0xFF
+                val p10 = pixels[(iy * w + ix1) * 4 + c].toInt() and 0xFF
+                val p01 = pixels[(iy1 * w + ix) * 4 + c].toInt() and 0xFF
+                val p11 = pixels[(iy1 * w + ix1) * 4 + c].toInt() and 0xFF
+                val top = p00 * (1 - dx) + p10 * dx
+                val bot = p01 * (1 - dx) + p11 * dx
+                out[d + c] = (top * (1 - dy) + bot * dy + 0.5f).toInt().coerceIn(0, 255).toByte()
+            }
         }
     }
     return out
@@ -362,9 +402,62 @@ internal fun NativeKernels.detectHandKotlin(pixels: ByteArray, w: Int, h: Int): 
     if (bestArea < n / 100 || bboxArea <= 0) return NativeKernels.HandResult(0, 0, 0, 0, 0)
     val solidity = bestArea.toDouble() / bboxArea
     val aspect = (bb - bt + 1).toDouble() / (br - bl + 1).coerceAtLeast(1)
-    return if (solidity > 0.45 && aspect > 0.55) {
-        NativeKernels.HandResult(1, bl, bt, br, bb)
-    } else {
-        NativeKernels.HandResult(0, 0, 0, 0, 0)
+    if (solidity > 0.45 && aspect > 0.55) {
+        // Finger peaks from the top contour profile inside the blob bbox.
+        val heights = IntArray(br - bl + 1)
+        var maxH = 0
+        for (x in bl..br) {
+            var top = bb
+            for (y in bt..bb) {
+                if (isSkin(x, y)) { top = y; break }
+            }
+            heights[x - bl] = bb - top
+            if (heights[x - bl] > maxH) maxH = heights[x - bl]
+        }
+        var fingers = 0
+        if (maxH > 0) {
+            val hi = maxH * 2 / 3
+            val lo = maxH / 3
+            var armed = true
+            for (hh in heights) {
+                if (hh >= hi && armed) { fingers++; armed = false }
+                else if (hh <= lo) armed = true
+            }
+        }
+        return NativeKernels.HandResult(
+            if (fingers > 0) minOf(fingers, 5) else 1, bl, bt, br, bb,
+        )
     }
+    return NativeKernels.HandResult(0, 0, 0, 0, 0)
+}
+
+internal fun NativeKernels.cropAndEnhanceKotlin(
+    pixels: ByteArray, w: Int, h: Int, threshold: Int,
+): Pair<ByteArray, Pair<Int, Int>> {
+    val gray = ByteArray(w * h)
+    for (i in 0 until w * h) {
+        val o = i * 4
+        gray[i] = (((pixels[o].toInt() and 0xFF) * 299 +
+            (pixels[o + 1].toInt() and 0xFF) * 587 +
+            (pixels[o + 2].toInt() and 0xFF) * 114 + 500) / 1000).toByte()
+    }
+    val quad = NativeKernels.scanDocumentKotlin(gray, w, h)
+        ?: return NativeKernels.documentKotlin(pixels.copyOf(), w, h, threshold) to (w to h)
+    fun dist(x1: Int, y1: Int, x2: Int, y2: Int) =
+        kotlin.math.hypot((x1 - x2).toDouble(), (y1 - y2).toDouble()).toInt()
+    val ow = maxOf(dist(quad[0], quad[1], quad[2], quad[3]), dist(quad[6], quad[7], quad[4], quad[5]), 2)
+    val oh = maxOf(dist(quad[0], quad[1], quad[6], quad[7]), dist(quad[2], quad[3], quad[4], quad[5]), 2)
+    val warped = NativeKernels.warpKotlin(pixels, w, h, quad, ow, oh)
+    return NativeKernels.documentKotlin(warped, ow, oh, threshold) to (ow to oh)
+}
+
+internal fun NativeKernels.centerSquareKotlin(pixels: ByteArray, w: Int, h: Int): ByteArray {
+    val side = minOf(w, h)
+    val ox = (w - side) / 2
+    val oy = (h - side) / 2
+    val out = ByteArray(side * side * 4)
+    for (y in 0 until side) {
+        System.arraycopy(pixels, ((oy + y) * w + ox) * 4, out, y * side * 4, side * 4)
+    }
+    return out
 }

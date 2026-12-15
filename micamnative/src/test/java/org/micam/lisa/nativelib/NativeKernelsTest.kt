@@ -121,3 +121,52 @@ class NativeKernelsRemakeTest {
         assertEquals(0, r.count)
     }
 }
+
+class NativeKernelsRemake2Test {
+
+    @Test
+    fun centerSquare_picksMiddle() {
+        val w = 4; val h = 2
+        val px = ByteArray(w * h * 4)
+        for (i in 0 until w * h) {
+            px[i * 4] = i.toByte(); px[i * 4 + 3] = 0xFF.toByte()
+        }
+        val out = org.micam.lisa.nativelib.NativeKernels.centerSquareKotlin(px, w, h)
+        // side=2, ox=1: rows (1,2) and (5,6) reds
+        assertEquals(8 * 4, out.size)
+        assertEquals(1, out[0].toInt() and 0xFF)
+        assertEquals(5, out[8].toInt() and 0xFF)
+    }
+
+    @Test
+    fun cropAndEnhance_findsQuadAndWarps() {
+        val w = 40; val h = 40
+        val gray = ByteArray(w * h) { 10 }
+        val img = ByteArray(w * h * 4)
+        for (y in 0 until h) for (x in 0 until w) {
+            val o = (y * w + x) * 4
+            val v = if (x in 8..31 && y in 10..29) 220 else 10
+            img[o] = v.toByte(); img[o + 1] = v.toByte(); img[o + 2] = v.toByte(); img[o + 3] = 0xFF.toByte()
+            gray[y * w + x] = v.toByte()
+        }
+        val (out, size) = org.micam.lisa.nativelib.NativeKernels.cropAndEnhanceKotlin(img, w, h, threshold = 128)
+        assertTrue(size.first in 20..26)
+        val centre = (size.second / 2 * size.first + size.first / 2) * 4
+        assertEquals(255, out[centre].toInt() and 0xFF)
+    }
+
+    @Test
+    fun detectHand_countsFingerPeaks() {
+        val w = 36; val h = 32
+        val img = ByteArray(w * h * 4)
+        fun skin(x: Int, y: Int) {
+            val o = (y * w + x) * 4
+            img[o] = 200.toByte(); img[o + 1] = 150.toByte(); img[o + 2] = 120.toByte(); img[o + 3] = 0xFF.toByte()
+        }
+        // Palm base y=22..26 full width x=4..31; four fingers y=4..26 at bars.
+        for (y in 22..26) for (x in 4..31) skin(x, y)
+        for (bx in intArrayOf(4, 12, 20, 28)) for (y in 4..26) for (x in bx until bx + 4) skin(x, y)
+        val r = org.micam.lisa.nativelib.NativeKernels.detectHandKotlin(img, w, h)
+        assertTrue("expected >=3 fingers, got ${r.count}", r.count >= 3)
+    }
+}
