@@ -31,3 +31,36 @@ void watermarkBlendRgba(uint8_t* dst, const uint8_t* mask, int w, int h,
                         uint8_t maskAlphaScale);
 
 }  // namespace micam_native
+
+// --- Remake additions (2026-12-15) ---
+
+// YUV420 (I420 planar) watermark blend, mirroring stock merge semantics:
+// alpha-composite mask planes over dst planes with per-plane strides.
+void yuvWatermarkBlend(uint8_t* dstY, int dstYStride,
+                       uint8_t* dstU, int dstUStride,
+                       uint8_t* dstV, int dstVStride,
+                       const uint8_t* maskY, const uint8_t* maskU, const uint8_t* maskV,
+                       int stride, int w, int h, uint8_t maskAlphaScale);
+
+// Blur with mix colour + alpha (BlurDrawable nAddMixColor/nSetAlpha equivalent):
+// out = mixColor*mixRatio + blurred*(1-mixRatio), alpha scaled by alpha255/255.
+void blurWithMixRgba(uint8_t* rgba, int w, int h, int radius,
+                     uint8_t mixR, uint8_t mixG, uint8_t mixB, int mixRatio255, uint8_t alpha255);
+
+// Apply a 256-entry per-channel LUT (768 bytes R,G,B tables) in place.
+void applyLutRgba(uint8_t* rgba, int w, int h, const uint8_t* lut768);
+
+// Document quad scan on grayscale (0..255): extreme-point corners.
+// Returns false when no plausible quad; corners written tl,tr,br,bl (x,y pairs).
+bool scanDocumentQuad(const uint8_t* gray, int w, int h, int* outCorners8);
+
+// Coons-patch warp of an RGBA image by quad corners into out (outW*outH*4).
+// Corners: tl,tr,br,bl (x,y). Sampling nearest with edge clamp.
+void warpRgba(const uint8_t* rgba, int w, int h, const int* corners8,
+              uint8_t* out, int outW, int outH);
+
+// Clean-room hand detector (skin segmentation + largest blob):
+// returns packed {count,left,top,right,bottom} via out[5]; count>=1 iff a
+// palm-like blob (solidity/aspect heuristic) is present. Stock returns
+// number + rect from the ArcSoft engine; this mirrors the output shape.
+void detectHandRgba(const uint8_t* rgba, int w, int h, int* out5);

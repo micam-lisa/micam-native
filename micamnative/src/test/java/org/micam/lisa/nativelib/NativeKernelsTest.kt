@@ -56,3 +56,68 @@ class NativeKernelsTest {
         assertEquals(0, chan(dst, 0, 1))
     }
 }
+
+class NativeKernelsRemakeTest {
+
+    private fun rgba(vararg px: Int): ByteArray {
+        val out = ByteArray(px.size * 4)
+        for (i in px.indices) {
+            out[i * 4] = (px[i] shr 16).toByte()
+            out[i * 4 + 1] = (px[i] shr 8).toByte()
+            out[i * 4 + 2] = px[i].toByte()
+            out[i * 4 + 3] = 0xFF.toByte()
+        }
+        return out
+    }
+
+    @Test
+    fun lut_identityAndInvert() {
+        val px = rgba(0x102030)
+        val identity = ByteArray(768) { (it % 256).toByte() }
+        NativeKernels.applyLutKotlin(px.copyOf(), 1, 1, identity)
+        val inv = ByteArray(768) { (255 - (it % 256)).toByte() }
+        val out = NativeKernels.applyLutKotlin(px.copyOf(), 1, 1, inv)
+        assertEquals(239, out[0].toInt() and 0xFF)
+    }
+
+    @Test
+    fun scanAndWarp_findsBrightQuad() {
+        val w = 40; val h = 40
+        val gray = ByteArray(w * h) { 10 }
+        for (y in 10..29) for (x in 8..31) gray[y * w + x] = 220.toByte()
+        val quad = NativeKernels.scanDocumentKotlin(gray, w, h)
+        assertTrue(quad != null)
+        quad!!
+        assertTrue(quad[0] in 6..10 && quad[1] in 8..12)
+        // Warp a gray RGBA version and check centre is bright.
+        val img = rgba(*IntArray(w * h) { 0x0A0A0A })
+        for (y in 10..29) for (x in 8..31) {
+            val o = (y * w + x) * 4
+            img[o] = 220.toByte(); img[o + 1] = 220.toByte(); img[o + 2] = 220.toByte()
+        }
+        val warped = NativeKernels.warpKotlin(img, w, h, quad, 24, 20)
+        val centre = (10 * 24 + 12) * 4
+        assertTrue((warped[centre].toInt() and 0xFF) > 180)
+    }
+
+    @Test
+    fun detectHand_skinBlobIsPalmLike() {
+        val w = 32; val h = 32
+        // 32x32 black frame, skin-tone palm block centre (200,150,120).
+        val img = ByteArray(w * h * 4) { 0 }
+        for (y in 10..22) for (x in 10..22) {
+            val o = (y * w + x) * 4
+            img[o] = 200.toByte(); img[o + 1] = 150.toByte(); img[o + 2] = 120.toByte(); img[o + 3] = 0xFF.toByte()
+        }
+        val r = NativeKernels.detectHandKotlin(img, w, h)
+        assertEquals(1, r.count)
+        assertTrue(r.left in 8..12 && r.right in 20..24)
+    }
+
+    @Test
+    fun detectHand_emptyFrameIsZero() {
+        val img = ByteArray(16 * 16 * 4)
+        val r = NativeKernels.detectHandKotlin(img, 16, 16)
+        assertEquals(0, r.count)
+    }
+}
