@@ -50,3 +50,20 @@ pseudocode stays in CI artifacts, never committed):
   clean-room; smile trigger substitutes at the app layer.
 - **System libs** (algoup/mianode/campostproc): JNI surfaces decompiled in
   CI artifacts for inventory; HAL-private, documented not ported.
+
+## Deep-decompile addendum (2026-12-15, depth-2 callees, CI artifacts)
+
+- `nativeEnhanceBitmap` structure: lock AndroidBitmap → pre-convert
+  helper → core `EnhanceImage(w,h,documentType,src,dst,bool)` →
+  post-convert helper → unlock. Our grayscale+stretch+threshold kernel
+  matches the observable output class; exact internal adaptive algorithm
+  of EnhanceImage was not fully recovered from pseudocode (inlined helpers),
+  recorded as a known delta rather than guessed.
+- `nativeCropAndEnhanceBitmap`: crop-by-documentType → enhance →
+  rgb2bitmap, matching our warp→enhance order.
+- Blur SDK: functor create/delete + enable/ratio/mode/mix-color controls
+  around a blur kernel — our separable box blur covers stills.
+- Watermark: GL texture upload + half-res readback merge (see earlier
+  section) — depth-2 callees are GL/JNI plumbing, no hidden pixel ops.
+- algoup/mianode/campostproc: deep pseudocode inventoried in CI artifacts;
+  HAL-private, documented not ported.
