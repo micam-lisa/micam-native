@@ -1,7 +1,7 @@
 #include <jni.h>
 #include "kernels.h"
 
-// JNI bridge for org.micam.lisa.native.NativeKernels.
+// JNI bridge for org.micam.lisa.nativelib.NativeKernels.
 // Buffers are RGBA8888 ByteArrays (w*h*4). In-place ops return the same
 // array for chaining; Java falls back to pure-Kotlin kernels when the
 // native library cannot be loaded.
@@ -25,7 +25,7 @@ jbyteArray applyInPlace(JNIEnv* env, jbyteArray pixels, int w, int h,
 extern "C" {
 
 JNIEXPORT jbyteArray JNICALL
-Java_org_micam_lisa_native_NativeKernels_nativeBoxBlur(
+Java_org_micam_lisa_nativelib_NativeKernels_nativeBoxBlur(
     JNIEnv* env, jclass, jbyteArray pixels, jint w, jint h, jint radius) {
   return applyInPlace(env, pixels, w, h,
                       [radius](uint8_t* b, int ww, int hh) {
@@ -34,7 +34,7 @@ Java_org_micam_lisa_native_NativeKernels_nativeBoxBlur(
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_org_micam_lisa_native_NativeKernels_nativeDocument(
+Java_org_micam_lisa_nativelib_NativeKernels_nativeDocument(
     JNIEnv* env, jclass, jbyteArray pixels, jint w, jint h, jint threshold) {
   return applyInPlace(env, pixels, w, h,
                       [threshold](uint8_t* b, int ww, int hh) {
@@ -43,7 +43,7 @@ Java_org_micam_lisa_native_NativeKernels_nativeDocument(
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_org_micam_lisa_native_NativeKernels_nativeColorFix(
+Java_org_micam_lisa_nativelib_NativeKernels_nativeColorFix(
     JNIEnv* env, jclass, jbyteArray pixels, jint w, jint h, jint kind) {
   return applyInPlace(env, pixels, w, h,
                       [kind](uint8_t* b, int ww, int hh) {
@@ -52,7 +52,7 @@ Java_org_micam_lisa_native_NativeKernels_nativeColorFix(
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_org_micam_lisa_native_NativeKernels_nativeWatermarkBlend(
+Java_org_micam_lisa_nativelib_NativeKernels_nativeWatermarkBlend(
     JNIEnv* env, jclass, jbyteArray dst, jbyteArray mask, jint w, jint h,
     jint alphaScale) {
   if (dst == nullptr || mask == nullptr || w <= 0 || h <= 0) return dst;

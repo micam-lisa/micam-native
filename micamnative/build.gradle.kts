@@ -10,7 +10,7 @@ group = "org.micam.lisa"
 version = "1.0.0"
 
 android {
-    namespace = "org.micam.lisa.native"
+    namespace = "org.micam.lisa.nativelib"
     compileSdk = 37
     ndkVersion = "27.0.12077973"
     defaultConfig {

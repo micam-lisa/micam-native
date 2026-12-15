@@ -1,4 +1,4 @@
-package org.micam.lisa.native
+package org.micam.lisa.nativelib
 
 import android.util.Log
 import kotlin.math.roundToInt
