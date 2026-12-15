@@ -32,6 +32,11 @@ gradle :micamnative:testDebugUnitTest :micamnative:assembleRelease
 HAL is proprietary Qualcomm/Xiaomi; this library is app-layer native code
 for micam-lisa apps, not a HAL component.
 
+All shipped `.so` files are **16 KB page-aligned** (ELF LOAD segments
+`0x4000`, verified from CI artifacts for arm64-v8a and x86_64; ML Kit
+bundled libs in the app APK likewise) via `-Wl,-z,max-page-size=16384`
+and `useLegacyPackaging=false`.
+
 ## License
 
 Apache-2.0 (this repo's original code only).
